@@ -38,7 +38,13 @@ import {
 } from "./baileys";
 import { normalizePhoneNumber, toJid, isValidUsername } from "./phone";
 import { createJob, finishJob, getJob, getJobs, BulkJob } from "./jobs";
-import { isMailConfigured, isValidEmail, sendMail, verifyMail } from "./mailer";
+import {
+  isMailConfigured,
+  isValidEmail,
+  sendMail,
+  verifyMail,
+  defaultSender,
+} from "./mailer";
 
 interface IGroup {
   id: string;
@@ -397,7 +403,11 @@ const parseEmails = (input: unknown): string[] => {
 };
 
 app.get("/api/email/status", (req, res) => {
-  res.json({ configured: isMailConfigured(), from: config.smtp.from });
+  res.json({
+    configured: isMailConfigured(),
+    from: config.smtp.from,
+    defaultSender: defaultSender(),
+  });
 });
 
 /**
@@ -416,6 +426,8 @@ app.post("/api/email/bulk", async (req, res) => {
       .send({ message: "Email is not configured. Set SMTP_* in .env." });
   }
   const emails = parseEmails(req.body.emails);
+  // Any address is accepted as the visible sender; empty means the default.
+  const from = String(req.body.from ?? "").trim().toLowerCase() || defaultSender();
   const subject = String(req.body.subject ?? "").trim();
   const message = String(req.body.message ?? "").trim();
   const raw = req.files?.media;
@@ -429,6 +441,9 @@ app.post("/api/email/bulk", async (req, res) => {
     return res.status(400).send({ message: "emails is required" });
   }
   if (!subject) return res.status(400).send({ message: "subject is required" });
+  if (!isValidEmail(from)) {
+    return res.status(400).send({ message: "from must be a valid email address" });
+  }
   if (!message && uploads.length === 0) {
     return res
       .status(400)
@@ -463,7 +478,7 @@ app.post("/api/email/bulk", async (req, res) => {
         continue;
       }
       try {
-        await sendMail(email, subject, message, attachments);
+        await sendMail(email, subject, message, attachments, from);
         job.sent++;
         await logMessage(username, email, true, subject, "email");
       } catch (e) {

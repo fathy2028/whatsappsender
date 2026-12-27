@@ -11,6 +11,7 @@ import EmailRoundedIcon from "@mui/icons-material/EmailRounded";
 import AlternateEmailRoundedIcon from "@mui/icons-material/AlternateEmailRounded";
 import ChatBubbleRoundedIcon from "@mui/icons-material/ChatBubbleRounded";
 import SubjectRoundedIcon from "@mui/icons-material/SubjectRounded";
+import OutboxRoundedIcon from "@mui/icons-material/OutboxRounded";
 import PageShell from "../components/PageShell";
 import GlassCard from "../components/GlassCard";
 import NumbersInput from "../components/NumbersInput";
@@ -27,6 +28,7 @@ const ACCENT = tokens.amber;
 function BulkEmailPage() {
   const { username } = useParams();
   const [raw, setRaw] = useState("");
+  const [from, setFrom] = useState("");
   const [subject, setSubject] = useState("");
   const [message, setMessage] = useState("");
   const [files, setFiles] = useState<File[]>([]);
@@ -36,6 +38,9 @@ function BulkEmailPage() {
   const emails = [...new Set(parseNumbers(raw).map((e) => e.toLowerCase()))];
 
   const { data: status } = useQuery("email status", getEmailStatus);
+  // Empty means the server's default sender.
+  const sender = from.trim() || status?.defaultSender || "";
+  const fromInvalid = !!from.trim() && !/^[^\s@]+@[^\s@]+\.[A-Za-z]{2,}$/.test(from.trim());
 
   const mutation = useMutation(sendBulkEmail, {
     onSuccess: (res) => {
@@ -54,6 +59,10 @@ function BulkEmailPage() {
       toast.error("Add at least one email address");
       return;
     }
+    if (fromInvalid) {
+      toast.error("The From address isn't a valid email");
+      return;
+    }
     if (!subject.trim()) {
       toast.error("Write a subject first");
       return;
@@ -62,7 +71,7 @@ function BulkEmailPage() {
       toast.error("Write a message or attach a file");
       return;
     }
-    mutation.mutate({ username: username!, emails, subject, message, files });
+    mutation.mutate({ username: username!, emails, from: from.trim(), subject, message, files });
   };
 
   return (
@@ -103,6 +112,24 @@ function BulkEmailPage() {
         <Divider sx={{ my: 3.4 }} />
 
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.9, mb: 1.1 }}>
+          <OutboxRoundedIcon sx={{ fontSize: "1rem", color: tokens.textMuted }} />
+          <Typography variant="overline">From</Typography>
+        </Box>
+        <TextField
+          fullWidth
+          type="email"
+          value={from}
+          onChange={(e) => setFrom(e.target.value)}
+          placeholder={status?.defaultSender || "you@example.com"}
+          error={fromInvalid}
+          helperText={
+            fromInvalid
+              ? "Enter a full email address, e.g. info@example.com"
+              : "The address recipients see and reply to. Leave empty to use the default."
+          }
+        />
+
+        <Box sx={{ display: "flex", alignItems: "center", gap: 0.9, mt: 3, mb: 1.1 }}>
           <SubjectRoundedIcon sx={{ fontSize: "1rem", color: tokens.textMuted }} />
           <Typography variant="overline">Subject</Typography>
         </Box>
@@ -160,11 +187,11 @@ function BulkEmailPage() {
               {emails.length}
             </Box>{" "}
             unique address(es)
-            {status?.from && (
+            {sender && (
               <>
                 {" "}from{" "}
                 <Box component="span" sx={{ color: tokens.textPrimary }}>
-                  {status.from}
+                  {sender}
                 </Box>
               </>
             )}
@@ -181,6 +208,7 @@ function BulkEmailPage() {
           disabled={
             !emails.length ||
             !subject.trim() ||
+            fromInvalid ||
             (!message.trim() && files.length === 0) ||
             status?.configured === false
           }

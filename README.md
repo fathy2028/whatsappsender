@@ -271,10 +271,15 @@ Unless noted, requests are JSON and include `username`. File uploads are `multip
 
 | Method | Path | Body | Notes |
 |---|---|---|---|
-| `GET` | `/api/email/status` | — | `{ configured, from }` |
-| `POST` | `/api/email/bulk` | `username`, `emails`, `subject`, `message`, `media` (0..n files) | One email per address (no shared To/CC). Logs in to SMTP first and returns `502` if that fails, else `{ status, jobId }` |
+| `GET` | `/api/email/status` | — | `{ configured, from, defaultSender }` |
+| `POST` | `/api/email/bulk` | `username`, `emails`, `from` (optional), `subject`, `message`, `media` (0..n files) | One email per address (no shared To/CC). Logs in to SMTP first and returns `502` if that fails, else `{ status, jobId }` |
 
 Email doesn't need a WhatsApp connection. All attachments go on the same email.
+
+`from` can be any address and is what recipients see and reply to; empty uses `SMTP_FROM`.
+Mail still goes through the `SMTP_USER` mailbox (it stays the envelope sender), so a `from` on
+a domain other than the SMTP domain fails that domain's DMARC check and may be spam-foldered or
+rejected — notably for `gmail.com`, `yahoo.com` and `outlook.com` addresses.
 
 ### Contacts
 

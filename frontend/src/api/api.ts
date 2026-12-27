@@ -223,15 +223,27 @@ export const inviteToChannel = async (payload: {
 
 /* ── Bulk email (SMTP) ──────────────────────────────────────────────────── */
 
-export const getEmailStatus = async (): Promise<{ configured: boolean; from: string }> => {
+export const getEmailStatus = async (): Promise<{
+  configured: boolean;
+  from: string;
+  /** Sender address used when none is given, e.g. noreply@… */
+  defaultSender: string;
+}> => {
   const response = await axios.get("/api/email/status");
-  return { configured: !!response.data?.configured, from: String(response.data?.from ?? "") };
+  const d = response.data ?? {};
+  return {
+    configured: !!d.configured,
+    from: String(d.from ?? ""),
+    defaultSender: String(d.defaultSender ?? ""),
+  };
 };
 
 /** Email every address separately. Returns a job id to poll. */
 export const sendBulkEmail = async (payload: {
   username: string;
   emails: string[];
+  /** Visible sender address; empty uses the server default. */
+  from: string;
   subject: string;
   message: string;
   files: File[];
@@ -239,6 +251,7 @@ export const sendBulkEmail = async (payload: {
   const fd = new FormData();
   fd.append("username", payload.username);
   fd.append("emails", payload.emails.join("\n"));
+  fd.append("from", payload.from);
   fd.append("subject", payload.subject);
   fd.append("message", payload.message);
   payload.files.forEach((f) => fd.append("media", f));
