@@ -220,3 +220,30 @@ export const inviteToChannel = async (payload: {
   const response = await axios.post("/api/channels/invite", payload);
   return response.data;
 };
+
+/* ── Bulk email (SMTP) ──────────────────────────────────────────────────── */
+
+export const getEmailStatus = async (): Promise<{ configured: boolean; from: string }> => {
+  const response = await axios.get("/api/email/status");
+  return { configured: !!response.data?.configured, from: String(response.data?.from ?? "") };
+};
+
+/** Email every address separately. Returns a job id to poll. */
+export const sendBulkEmail = async (payload: {
+  username: string;
+  emails: string[];
+  subject: string;
+  message: string;
+  files: File[];
+}): Promise<{ status: string; jobId: string }> => {
+  const fd = new FormData();
+  fd.append("username", payload.username);
+  fd.append("emails", payload.emails.join("\n"));
+  fd.append("subject", payload.subject);
+  fd.append("message", payload.message);
+  payload.files.forEach((f) => fd.append("media", f));
+  const response = await axios.post("/api/email/bulk", fd, {
+    headers: { "Content-Type": "multipart/form-data" },
+  });
+  return response.data;
+};

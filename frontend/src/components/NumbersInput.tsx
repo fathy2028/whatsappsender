@@ -3,6 +3,7 @@ import Box from "@mui/material/Box";
 import Typography from "@mui/material/Typography";
 import Chip from "@mui/material/Chip";
 import PhoneRoundedIcon from "@mui/icons-material/PhoneRounded";
+import type { SvgIconComponent } from "@mui/icons-material";
 import { tokens } from "../theme";
 import { parseNumbers } from "../utils/numbers";
 
@@ -11,6 +12,11 @@ type NumbersInputProps = {
   onChange: (raw: string) => void;
   rows?: number;
   label?: string;
+  /** Singular noun for the count chip, e.g. "number" or "email". */
+  unit?: string;
+  icon?: SvgIconComponent;
+  placeholder?: string;
+  hint?: string;
 };
 
 /** Multiline recipient list with a live, de-duplicated recipient count. */
@@ -19,6 +25,10 @@ function NumbersInput({
   onChange,
   rows = 6,
   label = "Recipients",
+  unit = "number",
+  icon: Icon = PhoneRoundedIcon,
+  placeholder = "201234567890\n201234567891\n201234567892",
+  hint = "One number per line — commas and semicolons work too. Include the country code.",
 }: NumbersInputProps) {
   const numbers = parseNumbers(value);
   const unique = new Set(numbers).size;
@@ -37,7 +47,7 @@ function NumbersInput({
         }}
       >
         <Box sx={{ display: "flex", alignItems: "center", gap: 0.9 }}>
-          <PhoneRoundedIcon sx={{ fontSize: "1rem", color: tokens.textMuted }} />
+          <Icon sx={{ fontSize: "1rem", color: tokens.textMuted }} />
           <Typography
             sx={{
               fontSize: "0.72rem",
@@ -54,7 +64,7 @@ function NumbersInput({
         <Box sx={{ display: "flex", gap: 0.7 }}>
           <Chip
             size="small"
-            label={`${unique} number${unique === 1 ? "" : "s"}`}
+            label={`${unique} ${unit}${unique === 1 ? "" : "s"}`}
             sx={{
               color: unique ? tokens.emeraldLight : tokens.textMuted,
               borderColor: unique ? "rgba(16,185,129,.4)" : tokens.stroke,
@@ -82,13 +92,13 @@ function NumbersInput({
         rows={rows}
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        placeholder={"201234567890\n201234567891\n201234567892"}
+        placeholder={placeholder}
         InputProps={{
           sx: { fontFamily: tokens.fontMono, fontSize: "0.88rem", lineHeight: 1.75 },
         }}
       />
       <Typography sx={{ mt: 0.9, fontSize: "0.76rem", color: tokens.textMuted }}>
-        One number per line — commas and semicolons work too. Include the country code.
+        {hint}
       </Typography>
     </Box>
   );

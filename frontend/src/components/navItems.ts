@@ -8,6 +8,7 @@ import PersonRoundedIcon from "@mui/icons-material/PersonRounded";
 import GroupsRoundedIcon from "@mui/icons-material/GroupsRounded";
 import ContactPhoneRoundedIcon from "@mui/icons-material/ContactPhoneRounded";
 import CampaignRoundedIcon from "@mui/icons-material/CampaignRounded";
+import EmailRoundedIcon from "@mui/icons-material/EmailRounded";
 
 export type NavItem = {
   label: string;
@@ -99,5 +100,13 @@ export const navItems: NavItem[] = [
     icon: CampaignRoundedIcon,
     blurb: "Create channels, post any media, invite numbers",
     accent: "#8B5CF6",
+  },
+  {
+    label: "Bulk Email",
+    short: "Email",
+    path: "bulkemail",
+    icon: EmailRoundedIcon,
+    blurb: "Email a subject, message and attachments to a list",
+    accent: "#F59E0B",
   },
 ];

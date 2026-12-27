@@ -38,6 +38,7 @@ Multiple WhatsApp accounts ("sessions") can be linked at once, each identified b
 | **Group campaigns** — multi-select groups, any media, multiple attachments | `/group/:username` |
 | **Contact campaigns** — multi-select from your synced WhatsApp address book | `/contacts/:username` |
 | **Channels** — create WhatsApp Channels, post text or any media, invite numbers in bulk | `/channels/:username` |
+| **Bulk email** — subject, message and attachments to a pasted list of addresses, over SMTP | `/bulkemail/:username` |
 | Live campaign progress with ETA, sent/unreachable/failed counts | in-page, polls `/jobs/:id` |
 
 Both campaign pages support **select-all** (scoped to the current search), per-row checkboxes,
@@ -143,6 +144,10 @@ All settings live in `.env` (see `.env.example`).
 | `REPORT_GROUP_ID` | empty | Group JID that receives the xlsx send report |
 | `MAX_UPLOAD_MB` | `50` | Per-file upload limit |
 | `BAILEYS_LOG_LEVEL` | `fatal` | Raise to `info`/`debug` to diagnose pairing or contact sync |
+| `SMTP_HOST` / `SMTP_PORT` | — / `587` | Outgoing mail server for bulk email (`587` STARTTLS, `465` TLS) |
+| `SMTP_USER` / `SMTP_PASS` | — | Mailbox login. Bulk email is disabled until all three are set |
+| `SMTP_FROM` | `SMTP_USER` | Sender, e.g. `Queeny Pharmacy <noreply@queeny-pharmacy.online>` |
+| `EMAIL_DELAY_MS` | `2000` | Pause between emails |
 
 ### About the send delay
 
@@ -244,6 +249,7 @@ sends an empty delta. See [Known issues](#known-issues-and-gotchas).
 | `/group/:username` | Group campaign (multi-select, any media) |
 | `/contacts/:username` | Contact campaign (multi-select, any media) |
 | `/channels/:username` | WhatsApp Channels: create, post, invite |
+| `/bulkemail/:username` | Bulk email over SMTP |
 
 ---
 
@@ -260,6 +266,15 @@ Unless noted, requests are JSON and include `username`. File uploads are `multip
 | `GET` | `/jobs?username=` | — | Recent jobs (last 100 in memory) |
 
 `targets` accepts a JSON array, a real array, or a newline/comma separated string.
+
+### Email
+
+| Method | Path | Body | Notes |
+|---|---|---|---|
+| `GET` | `/api/email/status` | — | `{ configured, from }` |
+| `POST` | `/api/email/bulk` | `username`, `emails`, `subject`, `message`, `media` (0..n files) | One email per address (no shared To/CC). Logs in to SMTP first and returns `502` if that fails, else `{ status, jobId }` |
+
+Email doesn't need a WhatsApp connection. All attachments go on the same email.
 
 ### Contacts
 
@@ -324,14 +339,15 @@ Unless noted, requests are JSON and include `username`. File uploads are `multip
 |---|---|---|
 | `id` | `BIGSERIAL` | |
 | `username` | `TEXT` | Session |
-| `phone_number` | `TEXT` | Recipient JID |
+| `phone_number` | `TEXT` | Recipient JID (email address for `kind = 'email'`) |
 | `on_whatsapp` | `BOOLEAN` | Reachability at send time |
 | `message` | `TEXT` | Body, or a media label (`Photo`, `Video`, `File`, `Audio`) |
-| `kind` | `TEXT` | `direct` or `group` (default `direct`) |
+| `kind` | `TEXT` | `direct`, `group`, `channel` or `email` (default `direct`) |
 | `created_at` | `TIMESTAMPTZ` | |
 
 `kind` keeps the dashboard honest: group sends count toward **Messages Sent** but are excluded
 from the on/not-on-WhatsApp **contact** tallies, which are meaningless for group JIDs.
+Emails are logged with their subject as `message` and are left out of the WhatsApp totals.
 
 ### Postgres — `contacts`
 
@@ -374,6 +390,7 @@ backend/
   baileys.ts      BaileysProvider: socket lifecycle, QR, contact events
   contacts.ts     Postgres contact store
   channels.ts     Postgres list of managed WhatsApp Channels
+  mailer.ts       SMTP transport for bulk email
   authFix.ts      Workaround for a mysql-baileys decryption bug (see below)
   db.ts           Postgres message log + dashboard summary
   jobs.ts         In-memory job tracking (last 100)

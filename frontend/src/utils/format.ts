@@ -32,9 +32,17 @@ function formatDuration(seconds: number): string {
   return `${h}h ${m % 60}m`;
 }
 
+/** Matches the backend's EMAIL_DELAY_MS default (plus a little SMTP time). */
+export const EMAIL_DELAY_S = 3;
+
 /** Rough completion window, since the per-message pause is randomised. */
-export function estimateRange(remaining: number): string {
+export function estimateRange(
+  remaining: number,
+  minS = DELAY_MIN_S,
+  maxS = DELAY_MAX_S
+): string {
   if (remaining <= 1) return "under a minute";
   const gaps = remaining - 1;
-  return `${formatDuration(gaps * DELAY_MIN_S)} – ${formatDuration(gaps * DELAY_MAX_S)}`;
+  if (minS === maxS) return formatDuration(gaps * minS);
+  return `${formatDuration(gaps * minS)} – ${formatDuration(gaps * maxS)}`;
 }

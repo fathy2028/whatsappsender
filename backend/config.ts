@@ -37,4 +37,16 @@ export const config = {
   // Baileys' own logger. "fatal" keeps normal operation quiet; raise to
   // "info"/"debug" to diagnose pairing or app-state/contact sync problems.
   baileysLogLevel: process.env.BAILEYS_LOG_LEVEL || "fatal",
+  // Outgoing mail for bulk email. Port 465 is implicit TLS; 587 upgrades
+  // with STARTTLS. Email is not ban-prone like WhatsApp, so the pause between
+  // sends is short — just enough to stay under the server's rate limits.
+  smtp: {
+    host: process.env.SMTP_HOST || "",
+    port: parseInt(process.env.SMTP_PORT || "587", 10),
+    user: process.env.SMTP_USER || "",
+    pass: process.env.SMTP_PASS || "",
+    // e.g. "Queeny Pharmacy <noreply@queeny-pharmacy.online>". Defaults to SMTP_USER.
+    from: process.env.SMTP_FROM || process.env.SMTP_USER || "",
+  },
+  emailDelayMs: parseInt(process.env.EMAIL_DELAY_MS || "2000", 10),
 };

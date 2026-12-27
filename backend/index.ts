@@ -38,6 +38,7 @@ import {
 } from "./baileys";
 import { normalizePhoneNumber, toJid, isValidUsername } from "./phone";
 import { createJob, finishJob, getJob, getJobs, BulkJob } from "./jobs";
+import { isMailConfigured, isValidEmail, sendMail, verifyMail } from "./mailer";
 
 interface IGroup {
   id: string;
@@ -384,6 +385,100 @@ app.post("/bulk", checkusername, requireSock, async (req, res) => {
   }
 });
 
+
+/* ── Bulk email (SMTP) ──────────────────────────────────────────────────── */
+
+/** Newline/comma/semicolon/space separated, lower-cased and de-duplicated. */
+const parseEmails = (input: unknown): string[] => {
+  const list = Array.isArray(input) ? input : String(input ?? "").split(/[\s,;]+/);
+  return [
+    ...new Set(list.map((e) => String(e).trim().toLowerCase()).filter(Boolean)),
+  ];
+};
+
+app.get("/api/email/status", (req, res) => {
+  res.json({ configured: isMailConfigured(), from: config.smtp.from });
+});
+
+/**
+ * Email the same subject, body and attachments to every address — one
+ * message per recipient, so nobody sees the rest of the list. Email doesn't
+ * need a WhatsApp connection, only a valid session name to own the job.
+ */
+app.post("/api/email/bulk", async (req, res) => {
+  const username = req.body?.username;
+  if (!isValidUsername(username)) {
+    return res.status(400).send({ message: "Invalid or missing username" });
+  }
+  if (!isMailConfigured()) {
+    return res
+      .status(503)
+      .send({ message: "Email is not configured. Set SMTP_* in .env." });
+  }
+  const emails = parseEmails(req.body.emails);
+  const subject = String(req.body.subject ?? "").trim();
+  const message = String(req.body.message ?? "").trim();
+  const raw = req.files?.media;
+  const uploads: fileUpload.UploadedFile[] = !raw
+    ? []
+    : Array.isArray(raw)
+    ? raw
+    : [raw];
+
+  if (emails.length === 0) {
+    return res.status(400).send({ message: "emails is required" });
+  }
+  if (!subject) return res.status(400).send({ message: "subject is required" });
+  if (!message && uploads.length === 0) {
+    return res
+      .status(400)
+      .send({ message: "a message or at least one attachment is required" });
+  }
+
+  // Fail fast on a bad password or unreachable server instead of recording
+  // the same error once per recipient.
+  try {
+    await verifyMail();
+  } catch (e) {
+    console.error("SMTP verify failed:", e);
+    return res
+      .status(502)
+      .send({ message: "Could not log in to the mail server.", error: String(e) });
+  }
+
+  const job = createJob("email", username, emails.length);
+  res.send({ status: "ok", jobId: job.id });
+
+  const attachments = uploads.map((f) => ({
+    filename: f.name,
+    content: f.data,
+    contentType: f.mimetype,
+  }));
+  try {
+    for (let i = 0; i < emails.length; i++) {
+      const email = emails[i];
+      if (!isValidEmail(email)) {
+        job.failed++;
+        job.errors.push(`invalid email: ${email}`);
+        continue;
+      }
+      try {
+        await sendMail(email, subject, message, attachments);
+        job.sent++;
+        await logMessage(username, email, true, subject, "email");
+      } catch (e) {
+        job.failed++;
+        job.errors.push(`${email}: ${String(e)}`);
+        console.error(`Email send failed for ${email}:`, e);
+      }
+      if (i < emails.length - 1) await delay(config.emailDelayMs);
+    }
+  } catch (e) {
+    console.error("email job error:", e);
+  } finally {
+    finishJob(job);
+  }
+});
 
 /* ── Campaign: any media, to groups or contacts ─────────────────────────── */
 

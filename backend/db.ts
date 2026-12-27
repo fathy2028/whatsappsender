@@ -22,7 +22,8 @@ export async function initDb(): Promise<void> {
         "CREATE INDEX IF NOT EXISTS messages_username_idx ON messages (username);"
       );
       // 'direct' = sent to a phone number, 'group' = sent to a group jid,
-      // 'channel' = posted to a WhatsApp Channel (newsletter).
+      // 'channel' = posted to a WhatsApp Channel (newsletter),
+      // 'email' = sent by SMTP (phone_number then holds the email address).
       // Existing rows predate group sending, so 'direct' is the right default.
       await pool.query(
         "ALTER TABLE messages ADD COLUMN IF NOT EXISTS kind TEXT NOT NULL DEFAULT 'direct';"
@@ -37,7 +38,7 @@ export async function initDb(): Promise<void> {
   console.error("Postgres unavailable — message logging is disabled until it recovers");
 }
 
-export type MessageKind = "direct" | "group" | "channel";
+export type MessageKind = "direct" | "group" | "channel" | "email";
 
 export async function insertMessage(
   username: string,
@@ -61,7 +62,7 @@ export async function getSummary(username: string): Promise<{
 }> {
   const { rows } = await pool.query(
     `SELECT
-       COUNT(*)::int                                                 AS total,
+       COUNT(*) FILTER (WHERE kind <> 'email')::int                 AS total,
        COUNT(*) FILTER (WHERE kind = 'group')::int                   AS group_total,
        COUNT(DISTINCT phone_number)
          FILTER (WHERE on_whatsapp AND kind = 'direct')::int         AS on_wa,

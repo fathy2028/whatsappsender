@@ -10,7 +10,7 @@ import PersonOffRoundedIcon from "@mui/icons-material/PersonOffRounded";
 import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
 import { getJob, type BulkJob } from "../api/api";
 import { tokens } from "../theme";
-import { estimateRange } from "../utils/format";
+import { EMAIL_DELAY_S, estimateRange } from "../utils/format";
 
 type JobProgressProps = {
   jobId: string;
@@ -57,10 +57,17 @@ function JobProgress({ jobId, onDone }: JobProgressProps) {
   const pct = job.total > 0 ? (done / job.total) * 100 : 0;
   const running = job.status === "running";
   const remaining = Math.max(0, job.total - done);
+  // Email has no "not on WhatsApp" outcome and is paced seconds apart, not minutes.
+  const isEmail = job.type === "email";
+  const eta = isEmail
+    ? estimateRange(remaining, EMAIL_DELAY_S, EMAIL_DELAY_S)
+    : estimateRange(remaining);
 
   const stats = [
     { label: "Sent", value: job.sent, color: tokens.emeraldLight, icon: CheckCircleRoundedIcon },
-    { label: "Unreachable", value: job.notOnWhatsapp, color: tokens.amber, icon: PersonOffRoundedIcon },
+    ...(isEmail
+      ? []
+      : [{ label: "Unreachable", value: job.notOnWhatsapp, color: tokens.amber, icon: PersonOffRoundedIcon }]),
     { label: "Failed", value: job.failed, color: tokens.rose, icon: ErrorOutlineRoundedIcon },
   ];
 
@@ -102,7 +109,7 @@ function JobProgress({ jobId, onDone }: JobProgressProps) {
           </Typography>
         </Box>
         <Typography sx={{ fontSize: "0.82rem", color: tokens.textSecondary }}>
-          {done} / {job.total} messages
+          {done} / {job.total} {isEmail ? "emails" : "messages"}
         </Typography>
       </Box>
 
@@ -112,7 +119,7 @@ function JobProgress({ jobId, onDone }: JobProgressProps) {
         sx={{
           mt: 2,
           display: "grid",
-          gridTemplateColumns: "repeat(3, 1fr)",
+          gridTemplateColumns: `repeat(${stats.length}, 1fr)`,
           gap: 1.2,
         }}
       >
@@ -142,7 +149,7 @@ function JobProgress({ jobId, onDone }: JobProgressProps) {
 
       {running && remaining > 0 && (
         <Typography sx={{ mt: 1.6, fontSize: "0.78rem", color: tokens.textMuted }}>
-          {remaining} left · roughly {estimateRange(remaining)} remaining. You can leave this page —
+          {remaining} left · roughly {eta} remaining. You can leave this page —
           the campaign keeps running on the server.
         </Typography>
       )}

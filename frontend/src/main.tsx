@@ -28,6 +28,7 @@ import BulkImage from "./pages/BulkImagePage.tsx";
 import BulkFile from "./pages/BulkFilePage.tsx";
 import BulkVideo from "./pages/BulkVideoPage.tsx";
 import BulkExcel from "./pages/BulkExcelPage.tsx";
+import BulkEmail from "./pages/BulkEmailPage.tsx";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, retry: 1 } },
@@ -47,6 +48,7 @@ const router = createBrowserRouter(
       <Route path="/bulkfile/:username" element={<BulkFile />} />
       <Route path="/bulkvideo/:username" element={<BulkVideo />} />
       <Route path="/bulkexcel/:username" element={<BulkExcel />} />
+      <Route path="/bulkemail/:username" element={<BulkEmail />} />
       <Route path="/dashboard/:username" element={<DashboardPage />} />
     </Route>
   )
