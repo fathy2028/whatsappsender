@@ -39,6 +39,7 @@ Multiple WhatsApp accounts ("sessions") can be linked at once, each identified b
 | **Contact campaigns** — multi-select from your synced WhatsApp address book | `/contacts/:username` |
 | **Channels** — create WhatsApp Channels, post text or any media, invite numbers in bulk | `/channels/:username` |
 | **Bulk email** — subject, message and attachments to a pasted list of addresses, over SMTP | `/bulkemail/:username` |
+| **Chatwoot** — answer a session's private chats from a Chatwoot inbox | [setup](#chatwoot) |
 | Live campaign progress with ETA, sent/unreachable/failed counts | in-page, polls `/jobs/:id` |
 
 Both campaign pages support **select-all** (scoped to the current search), per-row checkboxes,
@@ -71,7 +72,8 @@ selected recipient.
   (`express.static("frontend/dist")` with an SPA catch-all).
 - **MySQL** stores Baileys authentication state via `mysql-baileys`, so linked sessions
   survive restarts without re-scanning the QR code.
-- **Postgres** stores the message log (for dashboard stats) and the synced contact store.
+- **Postgres** stores the message log (for dashboard stats), the synced contact store and the
+  Chatwoot links.
 
 **Stack:** TypeScript · Express 4 · Baileys 7 · ws · React 18 · Vite 4 · MUI 5 · react-query 3
 
@@ -181,7 +183,8 @@ The browser opens a WebSocket and sends:
 
 The server replies with `{ "type": "qr-code", "message": "<data-url>" }` until pairing
 completes, then `{ "type": "authenticated" }`. Auth state is written to MySQL, so
-`restoreSessions()` brings every session back automatically on boot.
+`restoreSessions()` brings every session back automatically on boot. It retries every 5s until
+MySQL answers, because a server reboot starts the app and MySQL at the same moment.
 
 After three unscanned QR regenerations the socket is closed to avoid a reconnect loop.
 
@@ -230,6 +233,44 @@ sends an empty delta. See [Known issues](#known-issues-and-gotchas).
 
 `name` is the name **you** saved; `notify` is the push name the contact set themselves. The
 "saved contacts only" toggle filters on the former.
+
+### Chatwoot
+
+`backend/chatwoot.ts` connects a session to a Chatwoot **API inbox**:
+
+- **WhatsApp → Chatwoot.** Private chats arrive as conversations: text, photos, video, voice
+  notes, documents, stickers, locations and contacts. Groups, statuses, channels, reactions and
+  deletions are skipped. If Chatwoot is down, messages wait and are retried for about an hour.
+- **Sent from the phone or by a campaign.** Shown in Chatwoot only when that person already has a
+  conversation there, so a campaign does not open hundreds.
+- **Chatwoot → WhatsApp.** Agent replies go out at once, without the campaign pacing. If one
+  cannot be sent, Chatwoot marks it failed, shows the reason, and the agent can retry it.
+
+To link a session:
+
+1. In Chatwoot, add an inbox of type **API** with the webhook URL
+   `https://<this app>/chatwoot/webhook/<username>`. In its settings, choose
+   **Reopen same conversation**.
+2. Under **Settings → Bots**, add a bot and copy its access token. Do not connect it to the
+   inbox; only its token is used.
+3. Set the webhook timeout to 30 seconds in Chatwoot's Super Admin settings. The default of 5 is
+   too short for sending large files.
+4. Store the link, with the identifier and webhook secret from the inbox settings. The account id
+   is the number after `/accounts/` in Chatwoot's address bar. No restart is needed.
+
+```bash
+docker compose exec postgres psql -U postgres -d whatsapp
+```
+
+```sql
+INSERT INTO chatwoot_links (username, url, account_id, inbox_identifier, webhook_secret, bot_token)
+VALUES ('mysession', 'https://chatwoot.example.com', 1, '<identifier>', '<secret>', '<token>');
+```
+
+To unlink: `DELETE FROM chatwoot_links WHERE username = 'mysession';`
+
+There is deliberately no page or route for this. The app has no login, so anyone could use one to
+redirect a session's incoming chats.
 
 ---
 
@@ -326,6 +367,12 @@ rejected — notably for `gmail.com`, `yahoo.com` and `outlook.com` addresses.
 | `POST` | `/addgroupmembers` | Add members |
 | `POST` | `/pfp` | Set a profile picture |
 
+### Chatwoot
+
+| Method | Path | Notes |
+|---|---|---|
+| `POST` | `/chatwoot/webhook/:username` | Called by Chatwoot for agent replies; needs its signature |
+
 ### Status codes
 
 | Code | Meaning |
@@ -333,6 +380,8 @@ rejected — notably for `gmail.com`, `yahoo.com` and `outlook.com` addresses.
 | `400` | Invalid/missing username or required field |
 | `404` | Session not found, or number not on WhatsApp |
 | `310` | WhatsApp connection not established — re-scan the QR |
+| `401` | Chatwoot webhook: session not linked, or wrong signature |
+| `503` | Chatwoot webhook: reply not sent, with the reason in the status line |
 
 ---
 
@@ -381,6 +430,16 @@ A partial `contacts.update` never overwrites a stored `name` with null.
 Baileys has no "list my channels" call, so the app remembers the channels it created or imported.
 Channel posts are logged to `messages` with `kind = 'channel'`.
 
+### Postgres — `chatwoot_links`, `chatwoot_conversations`, `chatwoot_messages`
+
+| Table | One row per | Holds |
+|---|---|---|
+| `chatwoot_links` | session | Chatwoot URL, account id, inbox identifier, webhook secret, bot token |
+| `chatwoot_conversations` | person | Phone digits (or `…@lid` when WhatsApp hides the number) → conversation id |
+| `chatwoot_messages` | bridged message | WhatsApp id ↔ Chatwoot id, for quoted replies and to never send twice |
+
+Do not prune `chatwoot_messages`: without its row, an old agent reply can be sent again.
+
 ### MySQL — `auth`
 
 Managed by `mysql-baileys`: credentials, signal keys and app-state sync keys, keyed by session.
@@ -395,8 +454,10 @@ backend/
   baileys.ts      BaileysProvider: socket lifecycle, QR, contact events
   contacts.ts     Postgres contact store
   channels.ts     Postgres list of managed WhatsApp Channels
+  chatwoot.ts     Two-way bridge to a Chatwoot inbox
   mailer.ts       SMTP transport for bulk email
   authFix.ts      Workaround for a mysql-baileys decryption bug (see below)
+  offlineFix.ts   Workaround for Baileys not fetching a long offline backlog
   db.ts           Postgres message log + dashboard summary
   jobs.ts         In-memory job tracking (last 100)
   config.ts       Env parsing
@@ -469,6 +530,8 @@ docker compose logs app --since 5m | grep -E "ready|Restoring"
 | **Campaign looks stuck** | Expected — 60–120s between messages. Check the progress panel's ETA. |
 | **Deploy shows the old UI** | The image wasn't rebuilt. Run `docker compose up -d --build`. |
 | **Pairing / sync problems** | Set `BAILEYS_LOG_LEVEL=info` and read `docker compose logs app`. |
+| **Chatwoot reply fails with 401** | The session is not in `chatwoot_links`, or the webhook secret changed. |
+| **Chatwoot shows nothing new** | Check `docker compose logs app` for `chatwoot`, and that the session is connected. Each connect should log `<session>: caught up`; without it, WhatsApp is still holding messages back. |
 | **International numbers wrong** | `COUNTRY_CODE` is only applied to *local* numbers; already-international numbers pass through untouched. |
 
 ---
@@ -504,6 +567,8 @@ If `mysql-baileys` is ever fixed upstream, this file can be deleted.
   normalisation would turn `966…` into `20966…`; `parseTargets` keeps them as-is.
 - **The contact listbox renders at most 150 rows** for responsiveness. Select-all still applies
   to *every* match, not just the rendered slice.
+- **Chatwoot shows arrival times.** Messages received while the app was offline appear with the time
+  it came back, not the time they were written.
 - **No automated tests.** `npm test` is a placeholder. Verification is manual plus typecheck
   and lint.
 

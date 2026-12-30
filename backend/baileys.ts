@@ -12,7 +12,9 @@ import WebSocket from "ws";
 import { useMySQLAuthState } from "mysql-baileys";
 import { config } from "./config";
 import { upsertContacts } from "./contacts";
+import { forwardToChatwoot } from "./chatwoot";
 import { withWorkingAppStateKeys } from "./authFix";
+import { requestAllOfflineBatches } from "./offlineFix";
 
 /** Last QR data-url per username, so a page refresh can re-show it. */
 export const qrs: Record<string, string> = {};
@@ -107,6 +109,9 @@ export class BaileysProvider {
         //@ts-ignore pino version mismatch between baileys and this project
         logger: pino({ level: config.baileysLogLevel }),
       });
+      // Without this, a session that was offline for a while stops receiving.
+      // See offlineFix.ts.
+      requestAllOfflineBatches(sock, this.name);
 
       sock.ev.on("connection.update", async (update) => {
         try {
@@ -175,6 +180,11 @@ export class BaileysProvider {
         } catch (e) {
           console.error(`${this.name}: contacts.update failed:`, e);
         }
+      });
+
+      /* Messages: passed on to Chatwoot when this session is linked to an inbox. */
+      sock.ev.on("messages.upsert", ({ messages }) => {
+        forwardToChatwoot(this.name, sock, messages);
       });
 
       sock.ev.on("creds.update", async () => {

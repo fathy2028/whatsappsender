@@ -28,6 +28,7 @@ import {
   getChannel,
   removeChannel,
 } from "./channels";
+import { initChatwootTables, sendFromChatwoot, verifyWebhook } from "./chatwoot";
 import {
   BaileysProvider,
   bailey,
@@ -60,6 +61,41 @@ process.on("uncaughtException", (err) => {
 
 const app = express();
 app.use(cors());
+
+/* Chatwoot agent replies. The signature covers the raw body, so this route has
+   to be registered before express.json() consumes it. */
+app.post(
+  "/chatwoot/webhook/:username",
+  express.raw({ type: "application/json", limit: "5mb" }),
+  async (req, res) => {
+    const { username } = req.params;
+    try {
+      const link =
+        isValidUsername(username) && Buffer.isBuffer(req.body)
+          ? await verifyWebhook(
+              username,
+              req.body,
+              req.get("X-Chatwoot-Timestamp") ?? "",
+              req.get("X-Chatwoot-Signature") ?? ""
+            )
+          : undefined;
+      if (!link) return res.status(401).json({ message: "Invalid signature." });
+      await sendFromChatwoot(
+        link,
+        bailey[username]?.mysock,
+        JSON.parse(req.body.toString())
+      );
+      res.status(200).json({ message: "ok" });
+    } catch (err) {
+      console.error(`${username}: chatwoot reply not sent:`, err);
+      const reason = err instanceof Error ? err.message : String(err);
+      // Chatwoot shows the agent the status line, not the body.
+      res.statusMessage = reason.replace(/[^\x20-\x7e]/g, " ").slice(0, 200);
+      res.status(503).json({ message: reason });
+    }
+  }
+);
+
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 app.use(
@@ -94,22 +130,29 @@ function getUsernames(): Promise<string[]> {
 }
 
 async function restoreSessions(): Promise<void> {
-  try {
-    const usernames = await getUsernames();
-    for (const username of usernames) {
-      if (!bailey[username]) {
-        console.log("Restoring session for:", username);
-        getOrCreateProvider(username);
+  // After a server reboot Docker starts every container at once, so MySQL may
+  // need a while. Keep trying: giving up leaves every account disconnected.
+  for (;;) {
+    try {
+      const usernames = await getUsernames();
+      for (const username of usernames) {
+        if (!bailey[username]) {
+          console.log("Restoring session for:", username);
+          getOrCreateProvider(username);
+        }
       }
+      return;
+    } catch (e) {
+      console.error("Failed to restore sessions, retrying in 5s:", String(e));
+      await delay(5000);
     }
-  } catch (e) {
-    console.error("Failed to restore sessions:", e);
   }
 }
 
 initDb();
 initContactsTable();
 initChannelsTable();
+initChatwootTables();
 restoreSessions();
 
 /* ── WebSocket: QR delivery ─────────────────────────────────────────────── */
